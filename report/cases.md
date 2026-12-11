@@ -18,3 +18,20 @@
 **다. 고친 증거**
 - 커밋 `b6ad536`: 로그인·로그아웃·역할 정하기 서버 액션에서 `revalidatePath("/", "layout")`.
 - 고친 뒤 확인: (배포 판 b6ad536에서 로그아웃 → 머리글이 바로 「로그인」으로 바뀌는지 캡처 예정)
+
+## 사례 2. 같은 Supabase 프로젝트의 중간 과제 테이블이 외부에 열려 있음(스스로 찾아 막은 허점)
+
+- 종류: 「허점을 스스로 찾아 막은 것」(공고 3.3절 5번). 웹 앱이 일반적으로 지켜야 할 보안 수칙(공개 키만으로 DB를 읽고 고치면 안 됨)
+- 어디: Supabase 프로젝트 `szedadonmqobxpticrlc`의 `tf_` 테이블 8개(중간 과제 팀 편성 앱). 기말 과제와 같은 프로젝트라 제출하는 publishable 키로 접근할 수 있었음
+- 찾은 경위: Supabase MCP `list_tables`와 `get_advisors(security)`가 ERROR 「RLS Disabled in Public」 8건을 알림(이 대화, 12/12 02:14경)
+
+**가. 틀린 곳의 증거**
+- 클로드가 틀린 것이 아니라 예전 과제에서 남은 설정. 이 대화 12/12 02:14 `list_tables` 결과와 02:16 `get_advisors` 결과(대화 화면 캡처 예정)
+
+**나. 직접 확인한 증거(고치기 전)**
+- 이 대화 12/12 02:41경 Supabase MCP `execute_sql` 결과: tf_ 8개 모두 `rls_켜짐 false`, `외부인_읽기권한 true`, `외부인_고치기권한 true`, `외부인_지우기권한 true` (대화 화면 캡처 예정)
+
+**다. 고친 증거**
+- 사용자 승인(12/12 02:43) 뒤 Supabase MCP `apply_migration` 「lock_midterm_tf_tables」: RLS 켬, anon/authenticated 권한 회수
+- 바꾼 뒤 `execute_sql`: tf_ 8개 모두 `rls_켜짐 true`, 외부인 읽기·고치기·지우기 `false`, `qz_contests`는 그대로(외부인 읽기만 true)
+- 이 대화 화면이 공고 3.3절 4번 「클로드에게 시켜 Supabase MCP로 그 접근 설정을 바꾼 대화 화면」에 해당
