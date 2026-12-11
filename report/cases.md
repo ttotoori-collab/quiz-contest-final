@@ -52,4 +52,4 @@
 **다. 고친 증거**
 - Supabase MCP `apply_migration` 「qz_fix_source_change_and_display_name」, 「qz_fix_source_change_message」(이 대화 12/12 03:22~03:25)
 - 고친 뒤 같은 재현: `ERROR: P0001: 승인한 문항의 근거 문장이 새 자료에 없음`. 근거를 남긴 채 자료를 늘리면 허용
-- 저장소 커밋: (아래 커밋 번호)
+- 저장소 커밋: `6a0ac67`
