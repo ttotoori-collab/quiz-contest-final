@@ -1,268 +1,160 @@
 -- =====================================================================
--- 기말 과제: 공정한 온라인 퀴즈 대회 — DB 정의 (테이블, 제약, 정책, 함수)
--- Supabase SQL Editor에 통째로 붙여 넣어 실행한다.
+-- 기말 과제: 공정한 온라인 퀴즈 대회 — DB 정의(마감 판)
+-- Supabase MCP(execute_sql)로 실제 DB(szedadonmqobxpticrlc)의 현재 상태를 읽어 내보낸 것
+-- 내보낸 때: 2026-12-12 02:40 KST
+-- 내용: 테이블, 제약, 인덱스, RLS, 테이블 권한, 정책, 함수, 함수 실행 권한 (qz_ 만)
 --
 -- 접근 제한 원칙
---   1) 모든 qz_ 테이블은 RLS를 켜고, anon/authenticated의 쓰기 권한을 모두 회수한다.
---   2) 읽기는 꼭 필요한 행만 정책으로 허용한다(남의 답안·정답·자료는 읽을 수 없음).
---   3) 쓰기는 오직 아래 security definer 함수(RPC)로만 하며, 함수 안에서 규칙을 검사한다.
---   4) 시각은 모두 DB 서버 시각 now()를 기준으로 한다.
+--   1) 모든 qz_ 테이블은 RLS를 켜고, anon/authenticated에는 SELECT만 필요한 곳에 줌(쓰기 권한 없음).
+--   2) 읽기는 정책으로 필요한 행만 허용(남의 답안·정답·자료는 읽을 수 없음).
+--   3) 쓰기는 security definer 함수(RPC)로만 하며, 함수 안에서 공고 2장의 규칙을 검사함.
+--   4) 시각은 모두 DB 서버 시각 now()를 기준으로 함.
 -- =====================================================================
 
 -- ---------- 테이블 ----------
 
-create table if not exists public.qz_profiles (
-  user_id      uuid primary key references auth.users(id) on delete cascade,
-  display_name text not null check (char_length(btrim(display_name)) between 1 and 40),
-  role         text not null check (role in ('setter', 'player')),
-  created_at   timestamptz not null default now()
+create table public.qz_profiles (
+  user_id uuid not null,
+  display_name text not null,
+  role text not null,
+  created_at timestamp with time zone default now() not null
 );
 
-create table if not exists public.qz_contests (
-  id         uuid primary key default gen_random_uuid(),
-  setter_id  uuid not null references public.qz_profiles(user_id) on delete cascade,
-  title      text not null check (char_length(btrim(title)) between 1 and 100),
-  starts_at  timestamptz not null,
-  ends_at    timestamptz not null,
-  created_at timestamptz not null default now(),
-  constraint qz_contests_length check (
-    ends_at - starts_at >= interval '6 minutes'
-    and ends_at - starts_at <= interval '24 hours'
-  )
+create table public.qz_contests (
+  id uuid default gen_random_uuid() not null,
+  setter_id uuid not null,
+  title text not null,
+  starts_at timestamp with time zone not null,
+  ends_at timestamp with time zone not null,
+  created_at timestamp with time zone default now() not null
 );
 
--- 대회의 자료(출제자가 붙여 넣은 글). 응시자가 대회 중에 참고하지 못하도록 별도 테이블로 분리.
-create table if not exists public.qz_contest_sources (
-  contest_id  uuid primary key references public.qz_contests(id) on delete cascade,
-  source_text text not null default '',
-  updated_at  timestamptz not null default now()
+create table public.qz_contest_sources (
+  contest_id uuid not null,
+  source_text text default ''::text not null,
+  updated_at timestamp with time zone default now() not null
 );
 
-create table if not exists public.qz_questions (
-  id              uuid primary key default gen_random_uuid(),
-  contest_id      uuid not null references public.qz_contests(id) on delete cascade,
-  body            text not null check (char_length(btrim(body)) > 0),
-  choices         text[] not null check (array_length(choices, 1) = 4),
-  correct_choice  smallint not null check (correct_choice between 1 and 4),
-  approved        boolean not null default false,
-  criterion       text not null default '',   -- 판단 기준
-  evidence        text not null default '',   -- 근거 문장(자료에서 그대로)
-  evidence_source text not null default '',   -- 근거의 출처
-  origin          text not null default 'manual' check (origin in ('manual', 'ai')),
-  created_at      timestamptz not null default now()
-);
-create index if not exists qz_questions_contest_idx on public.qz_questions(contest_id);
-
-create table if not exists public.qz_attempts (
-  id           uuid primary key default gen_random_uuid(),
-  contest_id   uuid not null references public.qz_contests(id) on delete cascade,
-  player_id    uuid not null references public.qz_profiles(user_id) on delete cascade,
-  started_at   timestamptz not null default now(),
-  submitted_at timestamptz,
-  score        integer,
-  is_late      boolean not null default false,
-  leave_count  integer not null default 0 check (leave_count >= 0),
-  constraint qz_attempts_once unique (contest_id, player_id)
+create table public.qz_questions (
+  id uuid default gen_random_uuid() not null,
+  contest_id uuid not null,
+  body text not null,
+  choices text[] not null,
+  correct_choice smallint not null,
+  approved boolean default false not null,
+  criterion text default ''::text not null,
+  evidence text default ''::text not null,
+  evidence_source text default ''::text not null,
+  origin text default 'manual'::text not null,
+  created_at timestamp with time zone default now() not null
 );
 
--- 응시마다 섞은 문항 순서와 선택지 순서
-create table if not exists public.qz_attempt_items (
-  attempt_id   uuid not null references public.qz_attempts(id) on delete cascade,
-  question_id  uuid not null references public.qz_questions(id) on delete cascade,
-  position     integer not null,
-  choice_order smallint[] not null check (array_length(choice_order, 1) = 4),
-  primary key (attempt_id, question_id)
+create table public.qz_attempts (
+  id uuid default gen_random_uuid() not null,
+  contest_id uuid not null,
+  player_id uuid not null,
+  started_at timestamp with time zone default now() not null,
+  submitted_at timestamp with time zone,
+  score integer,
+  is_late boolean default false not null,
+  leave_count integer default 0 not null
 );
 
-create table if not exists public.qz_responses (
-  attempt_id  uuid not null references public.qz_attempts(id) on delete cascade,
-  question_id uuid not null references public.qz_questions(id) on delete cascade,
-  choice      smallint check (choice between 1 and 4),
-  primary key (attempt_id, question_id)
+create table public.qz_attempt_items (
+  attempt_id uuid not null,
+  question_id uuid not null,
+  position integer not null,
+  choice_order smallint[] not null
 );
 
--- ---------- 권한: 쓰기는 모두 회수, 읽기만 필요한 만큼 ----------
+create table public.qz_responses (
+  attempt_id uuid not null,
+  question_id uuid not null,
+  choice smallint
+);
 
-alter table public.qz_profiles        enable row level security;
-alter table public.qz_contests        enable row level security;
+-- ---------- 제약 ----------
+
+alter table public.qz_profiles add constraint qz_profiles_pkey PRIMARY KEY (user_id);
+alter table public.qz_profiles add constraint qz_profiles_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+alter table public.qz_profiles add constraint qz_profiles_display_name_check CHECK (((char_length(btrim(display_name)) >= 1) AND (char_length(btrim(display_name)) <= 40)));
+alter table public.qz_profiles add constraint qz_profiles_role_check CHECK ((role = ANY (ARRAY['setter'::text, 'player'::text])));
+
+alter table public.qz_contests add constraint qz_contests_pkey PRIMARY KEY (id);
+alter table public.qz_contests add constraint qz_contests_setter_id_fkey FOREIGN KEY (setter_id) REFERENCES qz_profiles(user_id) ON DELETE CASCADE;
+alter table public.qz_contests add constraint qz_contests_length CHECK ((((ends_at - starts_at) >= '00:06:00'::interval) AND ((ends_at - starts_at) <= '24:00:00'::interval)));
+alter table public.qz_contests add constraint qz_contests_title_check CHECK (((char_length(btrim(title)) >= 1) AND (char_length(btrim(title)) <= 100)));
+
+alter table public.qz_contest_sources add constraint qz_contest_sources_pkey PRIMARY KEY (contest_id);
+alter table public.qz_contest_sources add constraint qz_contest_sources_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES qz_contests(id) ON DELETE CASCADE;
+
+alter table public.qz_questions add constraint qz_questions_pkey PRIMARY KEY (id);
+alter table public.qz_questions add constraint qz_questions_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES qz_contests(id) ON DELETE CASCADE;
+alter table public.qz_questions add constraint qz_questions_body_check CHECK ((char_length(btrim(body)) > 0));
+alter table public.qz_questions add constraint qz_questions_choices_check CHECK ((array_length(choices, 1) = 4));
+alter table public.qz_questions add constraint qz_questions_correct_choice_check CHECK (((correct_choice >= 1) AND (correct_choice <= 4)));
+alter table public.qz_questions add constraint qz_questions_origin_check CHECK ((origin = ANY (ARRAY['manual'::text, 'ai'::text])));
+
+alter table public.qz_attempts add constraint qz_attempts_pkey PRIMARY KEY (id);
+alter table public.qz_attempts add constraint qz_attempts_once UNIQUE (contest_id, player_id);
+alter table public.qz_attempts add constraint qz_attempts_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES qz_contests(id) ON DELETE CASCADE;
+alter table public.qz_attempts add constraint qz_attempts_player_id_fkey FOREIGN KEY (player_id) REFERENCES qz_profiles(user_id) ON DELETE CASCADE;
+alter table public.qz_attempts add constraint qz_attempts_leave_count_check CHECK ((leave_count >= 0));
+
+alter table public.qz_attempt_items add constraint qz_attempt_items_pkey PRIMARY KEY (attempt_id, question_id);
+alter table public.qz_attempt_items add constraint qz_attempt_items_attempt_id_fkey FOREIGN KEY (attempt_id) REFERENCES qz_attempts(id) ON DELETE CASCADE;
+alter table public.qz_attempt_items add constraint qz_attempt_items_question_id_fkey FOREIGN KEY (question_id) REFERENCES qz_questions(id) ON DELETE CASCADE;
+alter table public.qz_attempt_items add constraint qz_attempt_items_choice_order_check CHECK ((array_length(choice_order, 1) = 4));
+
+alter table public.qz_responses add constraint qz_responses_pkey PRIMARY KEY (attempt_id, question_id);
+alter table public.qz_responses add constraint qz_responses_attempt_id_fkey FOREIGN KEY (attempt_id) REFERENCES qz_attempts(id) ON DELETE CASCADE;
+alter table public.qz_responses add constraint qz_responses_question_id_fkey FOREIGN KEY (question_id) REFERENCES qz_questions(id) ON DELETE CASCADE;
+alter table public.qz_responses add constraint qz_responses_choice_check CHECK (((choice >= 1) AND (choice <= 4)));
+
+create index qz_questions_contest_idx on public.qz_questions using btree (contest_id);
+
+-- ---------- RLS ----------
+alter table public.qz_profiles enable row level security;
+alter table public.qz_contests enable row level security;
 alter table public.qz_contest_sources enable row level security;
-alter table public.qz_questions       enable row level security;
-alter table public.qz_attempts        enable row level security;
-alter table public.qz_attempt_items   enable row level security;
-alter table public.qz_responses       enable row level security;
+alter table public.qz_questions enable row level security;
+alter table public.qz_attempts enable row level security;
+alter table public.qz_attempt_items enable row level security;
+alter table public.qz_responses enable row level security;
 
-revoke all on public.qz_profiles, public.qz_contests, public.qz_contest_sources,
-  public.qz_questions, public.qz_attempts, public.qz_attempt_items, public.qz_responses
-  from anon, authenticated;
+-- ---------- 테이블 권한(anon/authenticated) ----------
+revoke all on public.qz_profiles, public.qz_contests, public.qz_contest_sources, public.qz_questions, public.qz_attempts, public.qz_attempt_items, public.qz_responses from anon, authenticated;
+grant select on public.qz_attempts to authenticated;
+grant select on public.qz_contest_sources to authenticated;
+grant select on public.qz_contests to anon;
+grant select on public.qz_contests to authenticated;
+grant select on public.qz_profiles to authenticated;
+grant select on public.qz_questions to authenticated;
+grant select on public.qz_responses to authenticated;
 
-grant select on public.qz_contests to anon, authenticated;
-grant select on public.qz_profiles, public.qz_contest_sources, public.qz_questions,
-  public.qz_attempts, public.qz_responses to authenticated;
+-- ---------- 정책 ----------
+create policy qz_attempts_select_own_or_setter on public.qz_attempts for SELECT to authenticated using (((player_id = auth.uid()) OR (EXISTS ( SELECT 1
+   FROM qz_contests c
+  WHERE ((c.id = qz_attempts.contest_id) AND (c.setter_id = auth.uid()))))));
+create policy qz_sources_select_setter on public.qz_contest_sources for SELECT to authenticated using ((EXISTS ( SELECT 1
+   FROM qz_contests c
+  WHERE ((c.id = qz_contest_sources.contest_id) AND (c.setter_id = auth.uid())))));
+create policy qz_contests_select_all on public.qz_contests for SELECT to anon, authenticated using (true);
+create policy qz_profiles_select_own on public.qz_profiles for SELECT to authenticated using ((user_id = auth.uid()));
+create policy qz_questions_select_setter on public.qz_questions for SELECT to authenticated using ((EXISTS ( SELECT 1
+   FROM qz_contests c
+  WHERE ((c.id = qz_questions.contest_id) AND (c.setter_id = auth.uid())))));
+create policy qz_responses_select_own on public.qz_responses for SELECT to authenticated using ((EXISTS ( SELECT 1
+   FROM qz_attempts a
+  WHERE ((a.id = qz_responses.attempt_id) AND (a.player_id = auth.uid())))));
 
-drop policy if exists qz_profiles_select_own on public.qz_profiles;
-create policy qz_profiles_select_own on public.qz_profiles
-  for select to authenticated using (user_id = auth.uid());
-
-drop policy if exists qz_contests_select_all on public.qz_contests;
-create policy qz_contests_select_all on public.qz_contests
-  for select to anon, authenticated using (true);
-
-drop policy if exists qz_sources_select_setter on public.qz_contest_sources;
-create policy qz_sources_select_setter on public.qz_contest_sources
-  for select to authenticated using (
-    exists (select 1 from public.qz_contests c
-            where c.id = contest_id and c.setter_id = auth.uid()));
-
-drop policy if exists qz_questions_select_setter on public.qz_questions;
-create policy qz_questions_select_setter on public.qz_questions
-  for select to authenticated using (
-    exists (select 1 from public.qz_contests c
-            where c.id = contest_id and c.setter_id = auth.uid()));
-
-drop policy if exists qz_attempts_select_own_or_setter on public.qz_attempts;
-create policy qz_attempts_select_own_or_setter on public.qz_attempts
-  for select to authenticated using (
-    player_id = auth.uid()
-    or exists (select 1 from public.qz_contests c
-               where c.id = contest_id and c.setter_id = auth.uid()));
-
-drop policy if exists qz_responses_select_own on public.qz_responses;
-create policy qz_responses_select_own on public.qz_responses
-  for select to authenticated using (
-    exists (select 1 from public.qz_attempts a
-            where a.id = attempt_id and a.player_id = auth.uid()));
--- qz_attempt_items: 정책 없음(직접 읽기 불가, 함수로만 사용)
-
--- ---------- 함수(RPC) ----------
-
--- 내부 도우미: 로그인한 사용자의 역할
-create or replace function public.qz_my_role()
-returns text language sql stable security definer set search_path = public, pg_temp as $$
-  select role from public.qz_profiles where user_id = auth.uid();
-$$;
-
--- 첫 로그인 뒤 역할 정하기(한 번만)
-create or replace function public.qz_choose_role(p_role text, p_display_name text)
-returns void language plpgsql security definer set search_path = public, pg_temp as $$
-begin
-  if auth.uid() is null then raise exception '로그인이 필요함'; end if;
-  if p_role not in ('setter', 'player') then raise exception '역할이 올바르지 않음'; end if;
-  if exists (select 1 from public.qz_profiles where user_id = auth.uid()) then
-    raise exception '역할은 이미 정해져 바꿀 수 없음';
-  end if;
-  insert into public.qz_profiles(user_id, display_name, role)
-  values (auth.uid(), btrim(p_display_name), p_role);
-end $$;
-
--- 대회 개최
-create or replace function public.qz_create_contest(
-  p_title text, p_starts_at timestamptz, p_ends_at timestamptz, p_source text default '')
-returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
-declare v_id uuid;
-begin
-  if public.qz_my_role() is distinct from 'setter' then raise exception '출제자만 대회를 개최할 수 있음'; end if;
-  if p_starts_at is null or p_ends_at is null then raise exception '시각을 넣어야 함'; end if;
-  if p_starts_at <= now() then raise exception '시작 시각은 지금 이후여야 함'; end if;
-  if p_ends_at - p_starts_at < interval '6 minutes' or p_ends_at - p_starts_at > interval '24 hours' then
-    raise exception '대회 길이는 6분 이상 24시간 이하여야 함';
-  end if;
-  insert into public.qz_contests(setter_id, title, starts_at, ends_at)
-  values (auth.uid(), btrim(p_title), p_starts_at, p_ends_at) returning id into v_id;
-  insert into public.qz_contest_sources(contest_id, source_text) values (v_id, coalesce(p_source, ''));
-  return v_id;
-end $$;
-
--- 내부 도우미: 시작 전이고 내가 개최한 대회인지 확인
-create or replace function public.qz_assert_editable(p_contest uuid)
-returns void language plpgsql security definer set search_path = public, pg_temp as $$
-declare c public.qz_contests;
-begin
-  select * into c from public.qz_contests where id = p_contest;
-  if not found then raise exception '대회가 없음'; end if;
-  if c.setter_id is distinct from auth.uid() then raise exception '자기가 개최한 대회만 고칠 수 있음'; end if;
-  if now() >= c.starts_at then raise exception '시작한 대회는 고칠 수 없음'; end if;
-end $$;
-
--- 대회 자료 저장
-create or replace function public.qz_save_source(p_contest uuid, p_text text)
-returns void language plpgsql security definer set search_path = public, pg_temp as $$
-begin
-  perform public.qz_assert_editable(p_contest);
-  insert into public.qz_contest_sources(contest_id, source_text, updated_at)
-  values (p_contest, coalesce(p_text, ''), now())
-  on conflict (contest_id) do update set source_text = excluded.source_text, updated_at = now();
-end $$;
-
--- 내부 도우미: 선택지 검사
-create or replace function public.qz_clean_choices(p_choices text[])
-returns text[] language plpgsql immutable set search_path = public, pg_temp as $$
-declare v text[];
-begin
-  if p_choices is null or coalesce(array_length(p_choices, 1), 0) <> 4 then
-    raise exception '선택지는 4개여야 함';
-  end if;
-  select array_agg(btrim(x) order by ord) into v from unnest(p_choices) with ordinality as t(x, ord);
-  if exists (select 1 from unnest(v) x where x is null or x = '') then
-    raise exception '선택지를 모두 채워야 함';
-  end if;
-  return v;
-end $$;
-
--- 문항 초안 저장(손으로 넣은 것, AI가 만든 것 모두 초안으로 시작)
-create or replace function public.qz_save_question(
-  p_contest uuid, p_body text, p_choices text[], p_correct int,
-  p_criterion text default '', p_evidence text default '', p_evidence_source text default '',
-  p_origin text default 'manual')
-returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
-declare v_id uuid;
-begin
-  perform public.qz_assert_editable(p_contest);
-  if p_body is null or btrim(p_body) = '' then raise exception '본문을 넣어야 함'; end if;
-  if p_correct is null or p_correct not between 1 and 4 then raise exception '정답은 1~4여야 함'; end if;
-  insert into public.qz_questions(contest_id, body, choices, correct_choice, approved,
-                                  criterion, evidence, evidence_source, origin)
-  values (p_contest, btrim(p_body), public.qz_clean_choices(p_choices), p_correct, false,
-          coalesce(btrim(p_criterion), ''), coalesce(btrim(p_evidence), ''),
-          coalesce(btrim(p_evidence_source), ''),
-          case when p_origin = 'ai' then 'ai' else 'manual' end)
-  returning id into v_id;
-  return v_id;
-end $$;
-
--- 초안 고치기(승인 전, 시작 전만)
-create or replace function public.qz_update_question(
-  p_question uuid, p_body text, p_choices text[], p_correct int,
-  p_criterion text, p_evidence text, p_evidence_source text)
-returns void language plpgsql security definer set search_path = public, pg_temp as $$
-declare q public.qz_questions;
-begin
-  select * into q from public.qz_questions where id = p_question;
-  if not found then raise exception '문항이 없음'; end if;
-  perform public.qz_assert_editable(q.contest_id);
-  if q.approved then raise exception '승인한 문항은 고칠 수 없음'; end if;
-  if p_body is null or btrim(p_body) = '' then raise exception '본문을 넣어야 함'; end if;
-  if p_correct is null or p_correct not between 1 and 4 then raise exception '정답은 1~4여야 함'; end if;
-  update public.qz_questions set
-    body = btrim(p_body), choices = public.qz_clean_choices(p_choices), correct_choice = p_correct,
-    criterion = coalesce(btrim(p_criterion), ''), evidence = coalesce(btrim(p_evidence), ''),
-    evidence_source = coalesce(btrim(p_evidence_source), '')
-  where id = p_question;
-end $$;
-
--- 초안 지우기(시작 전만)
-create or replace function public.qz_delete_question(p_question uuid)
-returns void language plpgsql security definer set search_path = public, pg_temp as $$
-declare q public.qz_questions;
-begin
-  select * into q from public.qz_questions where id = p_question;
-  if not found then raise exception '문항이 없음'; end if;
-  perform public.qz_assert_editable(q.contest_id);
-  delete from public.qz_questions where id = p_question;
-end $$;
-
--- 초안 승인: 공고 2.5절 3번의 네 가지 조건을 검사
-create or replace function public.qz_approve_question(p_question uuid)
-returns void language plpgsql security definer set search_path = public, pg_temp as $$
+-- ---------- 함수 ----------
+CREATE OR REPLACE FUNCTION public.qz_approve_question(p_question uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 declare
   q public.qz_questions;
   v_source text;
@@ -292,11 +184,243 @@ begin
   if btrim(q.evidence_source) = '' then raise exception '근거의 출처를 적어야 함'; end if;
 
   update public.qz_questions set approved = true where id = p_question;
-end $$;
+end $function$;
 
--- 응시 시작(이미 시작했고 아직 안 냈으면 같은 응시를 돌려줌)
-create or replace function public.qz_start_attempt(p_contest uuid)
-returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
+CREATE OR REPLACE FUNCTION public.qz_assert_editable(p_contest uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare c public.qz_contests;
+begin
+  select * into c from public.qz_contests where id = p_contest;
+  if not found then raise exception '대회가 없음'; end if;
+  if c.setter_id is distinct from auth.uid() then raise exception '자기가 개최한 대회만 고칠 수 있음'; end if;
+  if now() >= c.starts_at then raise exception '시작한 대회는 고칠 수 없음'; end if;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_attempt_list(p_contest uuid)
+ RETURNS TABLE(display_name text, started_at timestamp with time zone, submitted_at timestamp with time zone, is_late boolean, score integer, leave_count integer)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+  if not exists (select 1 from public.qz_contests where id = p_contest and setter_id = auth.uid()) then
+    raise exception '자기가 개최한 대회의 응시 목록만 볼 수 있음';
+  end if;
+  return query
+    select p.display_name, a.started_at, a.submitted_at, a.is_late, a.score, a.leave_count
+    from public.qz_attempts a join public.qz_profiles p on p.user_id = a.player_id
+    where a.contest_id = p_contest order by a.started_at;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_choose_role(p_role text, p_display_name text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+  if auth.uid() is null then raise exception '로그인이 필요함'; end if;
+  if p_role not in ('setter', 'player') then raise exception '역할이 올바르지 않음'; end if;
+  if exists (select 1 from public.qz_profiles where user_id = auth.uid()) then
+    raise exception '역할은 이미 정해져 바꿀 수 없음';
+  end if;
+  insert into public.qz_profiles(user_id, display_name, role)
+  values (auth.uid(), btrim(p_display_name), p_role);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_clean_choices(p_choices text[])
+ RETURNS text[]
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v text[];
+begin
+  if p_choices is null or coalesce(array_length(p_choices, 1), 0) <> 4 then
+    raise exception '선택지는 4개여야 함';
+  end if;
+  select array_agg(btrim(x) order by ord) into v from unnest(p_choices) with ordinality as t(x, ord);
+  if exists (select 1 from unnest(v) x where x is null or x = '') then
+    raise exception '선택지를 모두 채워야 함';
+  end if;
+  return v;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_create_contest(p_title text, p_starts_at timestamp with time zone, p_ends_at timestamp with time zone, p_source text DEFAULT ''::text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_id uuid;
+begin
+  if public.qz_my_role() is distinct from 'setter' then raise exception '출제자만 대회를 개최할 수 있음'; end if;
+  if p_starts_at is null or p_ends_at is null then raise exception '시각을 넣어야 함'; end if;
+  if p_starts_at <= now() then raise exception '시작 시각은 지금 이후여야 함'; end if;
+  if p_ends_at - p_starts_at < interval '6 minutes' or p_ends_at - p_starts_at > interval '24 hours' then
+    raise exception '대회 길이는 6분 이상 24시간 이하여야 함';
+  end if;
+  insert into public.qz_contests(setter_id, title, starts_at, ends_at)
+  values (auth.uid(), btrim(p_title), p_starts_at, p_ends_at) returning id into v_id;
+  insert into public.qz_contest_sources(contest_id, source_text) values (v_id, coalesce(p_source, ''));
+  return v_id;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_delete_question(p_question uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare q public.qz_questions;
+begin
+  select * into q from public.qz_questions where id = p_question;
+  if not found then raise exception '문항이 없음'; end if;
+  perform public.qz_assert_editable(q.contest_id);
+  delete from public.qz_questions where id = p_question;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_get_attempt(p_attempt uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare a public.qz_attempts; c public.qz_contests; v_items jsonb;
+begin
+  select * into a from public.qz_attempts where id = p_attempt;
+  if not found or a.player_id is distinct from auth.uid() then raise exception '자기 응시만 볼 수 있음'; end if;
+  select * into c from public.qz_contests where id = a.contest_id;
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'question_id', q.id, 'position', i.position, 'body', q.body,
+           'choices', (select jsonb_agg(jsonb_build_object('n', o.n, 'text', q.choices[o.n]) order by o.ord)
+                       from unnest(i.choice_order) with ordinality as o(n, ord)),
+           'chosen', r.choice)
+         order by i.position), '[]'::jsonb)
+    into v_items
+  from public.qz_attempt_items i
+  join public.qz_questions q on q.id = i.question_id
+  left join public.qz_responses r on r.attempt_id = i.attempt_id and r.question_id = i.question_id
+  where i.attempt_id = p_attempt;
+  return jsonb_build_object(
+    'id', a.id, 'contest_id', a.contest_id, 'title', c.title,
+    'started_at', a.started_at, 'submitted_at', a.submitted_at, 'is_late', a.is_late,
+    'score', a.score, 'leave_count', a.leave_count, 'now', now(),
+    'deadline', a.started_at + interval '5 minutes', 'items', v_items);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_leaderboard(p_contest uuid)
+ RETURNS TABLE(rank bigint, display_name text, score integer, elapsed integer)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select rank() over (order by t.score desc, t.elapsed asc), t.display_name, t.score, t.elapsed
+  from (
+    select p.display_name, a.score,
+           floor(extract(epoch from (a.submitted_at - a.started_at)))::int as elapsed
+    from public.qz_attempts a join public.qz_profiles p on p.user_id = a.player_id
+    where a.contest_id = p_contest and a.submitted_at is not null and not a.is_late
+      and a.submitted_at <= a.started_at + interval '5 minutes'
+  ) t
+  order by 1, t.display_name;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.qz_my_answers(p_contest uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare a public.qz_attempts; c public.qz_contests; v_reveal boolean; v_rows jsonb;
+begin
+  select * into c from public.qz_contests where id = p_contest;
+  if not found then raise exception '대회가 없음'; end if;
+  select * into a from public.qz_attempts where contest_id = p_contest and player_id = auth.uid();
+  if not found or a.submitted_at is null then return null; end if;
+  v_reveal := now() >= c.ends_at + interval '5 minutes';
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'position', i.position, 'body', q.body,
+           'my_choice', case when r.choice is null then null else q.choices[r.choice] end,
+           'correct_choice', case when v_reveal then q.choices[q.correct_choice] end)
+         order by i.position), '[]'::jsonb)
+    into v_rows
+  from public.qz_attempt_items i
+  join public.qz_questions q on q.id = i.question_id
+  left join public.qz_responses r on r.attempt_id = i.attempt_id and r.question_id = i.question_id
+  where i.attempt_id = a.id;
+  return jsonb_build_object('score', a.score, 'is_late', a.is_late, 'revealed', v_reveal,
+                            'reveal_at', c.ends_at + interval '5 minutes', 'rows', v_rows);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_my_role()
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select role from public.qz_profiles where user_id = auth.uid();
+$function$;
+
+CREATE OR REPLACE FUNCTION public.qz_record_leave(p_attempt uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v int;
+begin
+  update public.qz_attempts set leave_count = leave_count + 1
+  where id = p_attempt and player_id = auth.uid() and submitted_at is null
+  returning leave_count into v;
+  if v is null then raise exception '기록할 수 없음'; end if;
+  return v;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_save_question(p_contest uuid, p_body text, p_choices text[], p_correct integer, p_criterion text DEFAULT ''::text, p_evidence text DEFAULT ''::text, p_evidence_source text DEFAULT ''::text, p_origin text DEFAULT 'manual'::text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_id uuid;
+begin
+  perform public.qz_assert_editable(p_contest);
+  if p_body is null or btrim(p_body) = '' then raise exception '본문을 넣어야 함'; end if;
+  if p_correct is null or p_correct not between 1 and 4 then raise exception '정답은 1~4여야 함'; end if;
+  insert into public.qz_questions(contest_id, body, choices, correct_choice, approved,
+                                  criterion, evidence, evidence_source, origin)
+  values (p_contest, btrim(p_body), public.qz_clean_choices(p_choices), p_correct, false,
+          coalesce(btrim(p_criterion), ''), coalesce(btrim(p_evidence), ''),
+          coalesce(btrim(p_evidence_source), ''),
+          case when p_origin = 'ai' then 'ai' else 'manual' end)
+  returning id into v_id;
+  return v_id;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_save_source(p_contest uuid, p_text text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+  perform public.qz_assert_editable(p_contest);
+  insert into public.qz_contest_sources(contest_id, source_text, updated_at)
+  values (p_contest, coalesce(p_text, ''), now())
+  on conflict (contest_id) do update set source_text = excluded.source_text, updated_at = now();
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.qz_start_attempt(p_contest uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 declare
   c public.qz_contests;
   a public.qz_attempts;
@@ -334,37 +458,14 @@ begin
   from public.qz_questions q
   where q.contest_id = p_contest and q.approved;
   return v_id;
-end $$;
+end $function$;
 
--- 응시 화면 데이터(정답은 넣지 않음)
-create or replace function public.qz_get_attempt(p_attempt uuid)
-returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
-declare a public.qz_attempts; c public.qz_contests; v_items jsonb;
-begin
-  select * into a from public.qz_attempts where id = p_attempt;
-  if not found or a.player_id is distinct from auth.uid() then raise exception '자기 응시만 볼 수 있음'; end if;
-  select * into c from public.qz_contests where id = a.contest_id;
-  select coalesce(jsonb_agg(jsonb_build_object(
-           'question_id', q.id, 'position', i.position, 'body', q.body,
-           'choices', (select jsonb_agg(jsonb_build_object('n', o.n, 'text', q.choices[o.n]) order by o.ord)
-                       from unnest(i.choice_order) with ordinality as o(n, ord)),
-           'chosen', r.choice)
-         order by i.position), '[]'::jsonb)
-    into v_items
-  from public.qz_attempt_items i
-  join public.qz_questions q on q.id = i.question_id
-  left join public.qz_responses r on r.attempt_id = i.attempt_id and r.question_id = i.question_id
-  where i.attempt_id = p_attempt;
-  return jsonb_build_object(
-    'id', a.id, 'contest_id', a.contest_id, 'title', c.title,
-    'started_at', a.started_at, 'submitted_at', a.submitted_at, 'is_late', a.is_late,
-    'score', a.score, 'leave_count', a.leave_count, 'now', now(),
-    'deadline', a.started_at + interval '5 minutes', 'items', v_items);
-end $$;
-
--- 답안 제출(한 번만, 제한 시간이 지나면 지각으로 0점)
-create or replace function public.qz_submit_attempt(p_attempt uuid, p_answers jsonb)
-returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+CREATE OR REPLACE FUNCTION public.qz_submit_attempt(p_attempt uuid, p_answers jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 declare a public.qz_attempts; v_late boolean; v_score int;
 begin
   select * into a from public.qz_attempts where id = p_attempt for update;
@@ -390,105 +491,58 @@ begin
   update public.qz_attempts set submitted_at = now(), is_late = v_late, score = v_score
   where id = p_attempt;
   return jsonb_build_object('late', v_late, 'score', v_score);
-end $$;
+end $function$;
 
--- 응시 화면 이탈 기록
-create or replace function public.qz_record_leave(p_attempt uuid)
-returns integer language plpgsql security definer set search_path = public, pg_temp as $$
-declare v int;
+CREATE OR REPLACE FUNCTION public.qz_update_question(p_question uuid, p_body text, p_choices text[], p_correct integer, p_criterion text, p_evidence text, p_evidence_source text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare q public.qz_questions;
 begin
-  update public.qz_attempts set leave_count = leave_count + 1
-  where id = p_attempt and player_id = auth.uid() and submitted_at is null
-  returning leave_count into v;
-  if v is null then raise exception '기록할 수 없음'; end if;
-  return v;
-end $$;
-
--- 내 답안과 점수(정답은 공개 시각 뒤에만)
-create or replace function public.qz_my_answers(p_contest uuid)
-returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
-declare a public.qz_attempts; c public.qz_contests; v_reveal boolean; v_rows jsonb;
-begin
-  select * into c from public.qz_contests where id = p_contest;
-  if not found then raise exception '대회가 없음'; end if;
-  select * into a from public.qz_attempts where contest_id = p_contest and player_id = auth.uid();
-  if not found or a.submitted_at is null then return null; end if;
-  v_reveal := now() >= c.ends_at + interval '5 minutes';
-  select coalesce(jsonb_agg(jsonb_build_object(
-           'position', i.position, 'body', q.body,
-           'my_choice', case when r.choice is null then null else q.choices[r.choice] end,
-           'correct_choice', case when v_reveal then q.choices[q.correct_choice] end)
-         order by i.position), '[]'::jsonb)
-    into v_rows
-  from public.qz_attempt_items i
-  join public.qz_questions q on q.id = i.question_id
-  left join public.qz_responses r on r.attempt_id = i.attempt_id and r.question_id = i.question_id
-  where i.attempt_id = a.id;
-  return jsonb_build_object('score', a.score, 'is_late', a.is_late, 'revealed', v_reveal,
-                            'reveal_at', c.ends_at + interval '5 minutes', 'rows', v_rows);
-end $$;
-
--- 순위표(제한 시간 안에 제출한 응시만, 외부인도 볼 수 있음)
-create or replace function public.qz_leaderboard(p_contest uuid)
-returns table(rank bigint, display_name text, score integer, elapsed integer)
-language sql stable security definer set search_path = public, pg_temp as $$
-  select rank() over (order by t.score desc, t.elapsed asc), t.display_name, t.score, t.elapsed
-  from (
-    select p.display_name, a.score,
-           floor(extract(epoch from (a.submitted_at - a.started_at)))::int as elapsed
-    from public.qz_attempts a join public.qz_profiles p on p.user_id = a.player_id
-    where a.contest_id = p_contest and a.submitted_at is not null and not a.is_late
-      and a.submitted_at <= a.started_at + interval '5 minutes'
-  ) t
-  order by 1, t.display_name;
-$$;
-
--- 출제자용 응시 목록(화면 이탈 횟수 포함)
-create or replace function public.qz_attempt_list(p_contest uuid)
-returns table(display_name text, started_at timestamptz, submitted_at timestamptz,
-              is_late boolean, score integer, leave_count integer)
-language plpgsql stable security definer set search_path = public, pg_temp as $$
-begin
-  if not exists (select 1 from public.qz_contests where id = p_contest and setter_id = auth.uid()) then
-    raise exception '자기가 개최한 대회의 응시 목록만 볼 수 있음';
-  end if;
-  return query
-    select p.display_name, a.started_at, a.submitted_at, a.is_late, a.score, a.leave_count
-    from public.qz_attempts a join public.qz_profiles p on p.user_id = a.player_id
-    where a.contest_id = p_contest order by a.started_at;
-end $$;
+  select * into q from public.qz_questions where id = p_question;
+  if not found then raise exception '문항이 없음'; end if;
+  perform public.qz_assert_editable(q.contest_id);
+  if q.approved then raise exception '승인한 문항은 고칠 수 없음'; end if;
+  if p_body is null or btrim(p_body) = '' then raise exception '본문을 넣어야 함'; end if;
+  if p_correct is null or p_correct not between 1 and 4 then raise exception '정답은 1~4여야 함'; end if;
+  update public.qz_questions set
+    body = btrim(p_body), choices = public.qz_clean_choices(p_choices), correct_choice = p_correct,
+    criterion = coalesce(btrim(p_criterion), ''), evidence = coalesce(btrim(p_evidence), ''),
+    evidence_source = coalesce(btrim(p_evidence_source), '')
+  where id = p_question;
+end $function$;
 
 -- ---------- 함수 실행 권한 ----------
+revoke all on function public.qz_approve_question(p_question uuid) from public, anon, authenticated;
+grant execute on function public.qz_approve_question(p_question uuid) to authenticated;
+revoke all on function public.qz_assert_editable(p_contest uuid) from public, anon, authenticated;
+revoke all on function public.qz_attempt_list(p_contest uuid) from public, anon, authenticated;
+grant execute on function public.qz_attempt_list(p_contest uuid) to authenticated;
+revoke all on function public.qz_choose_role(p_role text, p_display_name text) from public, anon, authenticated;
+grant execute on function public.qz_choose_role(p_role text, p_display_name text) to authenticated;
+revoke all on function public.qz_clean_choices(p_choices text[]) from public, anon, authenticated;
+revoke all on function public.qz_create_contest(p_title text, p_starts_at timestamp with time zone, p_ends_at timestamp with time zone, p_source text) from public, anon, authenticated;
+grant execute on function public.qz_create_contest(p_title text, p_starts_at timestamp with time zone, p_ends_at timestamp with time zone, p_source text) to authenticated;
+revoke all on function public.qz_delete_question(p_question uuid) from public, anon, authenticated;
+grant execute on function public.qz_delete_question(p_question uuid) to authenticated;
+revoke all on function public.qz_get_attempt(p_attempt uuid) from public, anon, authenticated;
+grant execute on function public.qz_get_attempt(p_attempt uuid) to authenticated;
+revoke all on function public.qz_leaderboard(p_contest uuid) from public, anon, authenticated;
+grant execute on function public.qz_leaderboard(p_contest uuid) to anon, authenticated;
+revoke all on function public.qz_my_answers(p_contest uuid) from public, anon, authenticated;
+grant execute on function public.qz_my_answers(p_contest uuid) to authenticated;
 revoke all on function public.qz_my_role() from public, anon, authenticated;
-revoke all on function public.qz_assert_editable(uuid) from public, anon, authenticated;
-revoke all on function public.qz_clean_choices(text[]) from public, anon, authenticated;
-
-revoke all on function public.qz_choose_role(text, text) from public, anon;
-revoke all on function public.qz_create_contest(text, timestamptz, timestamptz, text) from public, anon;
-revoke all on function public.qz_save_source(uuid, text) from public, anon;
-revoke all on function public.qz_save_question(uuid, text, text[], int, text, text, text, text) from public, anon;
-revoke all on function public.qz_update_question(uuid, text, text[], int, text, text, text) from public, anon;
-revoke all on function public.qz_delete_question(uuid) from public, anon;
-revoke all on function public.qz_approve_question(uuid) from public, anon;
-revoke all on function public.qz_start_attempt(uuid) from public, anon;
-revoke all on function public.qz_get_attempt(uuid) from public, anon;
-revoke all on function public.qz_submit_attempt(uuid, jsonb) from public, anon;
-revoke all on function public.qz_record_leave(uuid) from public, anon;
-revoke all on function public.qz_my_answers(uuid) from public, anon;
-revoke all on function public.qz_attempt_list(uuid) from public, anon;
-revoke all on function public.qz_leaderboard(uuid) from public;
-
-grant execute on function public.qz_choose_role(text, text) to authenticated;
-grant execute on function public.qz_create_contest(text, timestamptz, timestamptz, text) to authenticated;
-grant execute on function public.qz_save_source(uuid, text) to authenticated;
-grant execute on function public.qz_save_question(uuid, text, text[], int, text, text, text, text) to authenticated;
-grant execute on function public.qz_update_question(uuid, text, text[], int, text, text, text) to authenticated;
-grant execute on function public.qz_delete_question(uuid) to authenticated;
-grant execute on function public.qz_approve_question(uuid) to authenticated;
-grant execute on function public.qz_start_attempt(uuid) to authenticated;
-grant execute on function public.qz_get_attempt(uuid) to authenticated;
-grant execute on function public.qz_submit_attempt(uuid, jsonb) to authenticated;
-grant execute on function public.qz_record_leave(uuid) to authenticated;
-grant execute on function public.qz_my_answers(uuid) to authenticated;
-grant execute on function public.qz_attempt_list(uuid) to authenticated;
-grant execute on function public.qz_leaderboard(uuid) to anon, authenticated;
+revoke all on function public.qz_record_leave(p_attempt uuid) from public, anon, authenticated;
+grant execute on function public.qz_record_leave(p_attempt uuid) to authenticated;
+revoke all on function public.qz_save_question(p_contest uuid, p_body text, p_choices text[], p_correct integer, p_criterion text, p_evidence text, p_evidence_source text, p_origin text) from public, anon, authenticated;
+grant execute on function public.qz_save_question(p_contest uuid, p_body text, p_choices text[], p_correct integer, p_criterion text, p_evidence text, p_evidence_source text, p_origin text) to authenticated;
+revoke all on function public.qz_save_source(p_contest uuid, p_text text) from public, anon, authenticated;
+grant execute on function public.qz_save_source(p_contest uuid, p_text text) to authenticated;
+revoke all on function public.qz_start_attempt(p_contest uuid) from public, anon, authenticated;
+grant execute on function public.qz_start_attempt(p_contest uuid) to authenticated;
+revoke all on function public.qz_submit_attempt(p_attempt uuid, p_answers jsonb) from public, anon, authenticated;
+grant execute on function public.qz_submit_attempt(p_attempt uuid, p_answers jsonb) to authenticated;
+revoke all on function public.qz_update_question(p_question uuid, p_body text, p_choices text[], p_correct integer, p_criterion text, p_evidence text, p_evidence_source text) from public, anon, authenticated;
+grant execute on function public.qz_update_question(p_question uuid, p_body text, p_choices text[], p_correct integer, p_criterion text, p_evidence text, p_evidence_source text) to authenticated;

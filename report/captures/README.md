@@ -26,3 +26,5 @@
 | 18 | 18_supabase_커넥터_연결됨.png | Claude 커넥터 목록에 Supabase 「연결됨」 | 12/12 02:15 | Supabase MCP 연결 과정 |
 | 19 | 19_supabase_MCP_권한허용화면.png, 19b_supabase_authorize_원본.png | Supabase가 Claude에게 권한 허용(조직 ttotoori) | 12/12 02:11~02:15 | Supabase MCP 연결 과정 |
 | 20 | 20_supabase_MCP_사용시작.png | 대화에서 「Supabase 사용 중」 표시 | 12/12 02:15 | 3.3절 4번(필수 화면 2 앞부분) |
+| 21 | 21_playwright_플러그인_추가됨.png | Code 탭 플러그인 관리에서 playwright(anthropics/claude-plugins-official) 「추가됨」 | 12/12 02:36 | Playwright MCP 준비(3.3절 4번 보조, 선택) |
+| 22 | 22_playwright_플러그인_추가_대화.png | 플러그인 추가 안내와 추가됨 화면 | 12/12 02:37 | 선택(보고서가 길면 뺌) |
