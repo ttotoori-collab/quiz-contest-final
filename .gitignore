@@ -41,3 +41,6 @@ yarn-error.log*
 next-env.d.ts
 
 !.env.example
+
+# Playwright MCP가 시험하며 만드는 파일
+.playwright-mcp/
