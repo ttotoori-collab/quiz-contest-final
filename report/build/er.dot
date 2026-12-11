@@ -1,0 +1,23 @@
+digraph ER {
+  graph [rankdir=LR, fontname="Noto Sans CJK KR", nodesep=0.5, ranksep=0.9, bgcolor="white"];
+  node [shape=plain, fontname="Noto Sans CJK KR", fontsize=11];
+  edge [fontname="Noto Sans CJK KR", fontsize=10, color="#555555", arrowhead=crow, arrowtail=tee, dir=both];
+  users [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4" bgcolor="#f2f2f2"><tr><td bgcolor="#d9d9d9"><b>auth.users</b> (Supabase)</td></tr><tr><td align="left">id (PK)</td></tr><tr><td align="left">email</td></tr></table>>];
+  profiles [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4"><tr><td bgcolor="#cfe2ff"><b>qz_profiles</b></td></tr><tr><td align="left">user_id (PK, FK)</td></tr><tr><td align="left">display_name</td></tr><tr><td align="left">role: setter | player</td></tr><tr><td align="left">created_at</td></tr></table>>];
+  contests [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4"><tr><td bgcolor="#cfe2ff"><b>qz_contests</b></td></tr><tr><td align="left">id (PK)</td></tr><tr><td align="left">setter_id (FK)</td></tr><tr><td align="left">title</td></tr><tr><td align="left">starts_at, ends_at</td></tr><tr><td align="left">created_at</td></tr></table>>];
+  sources [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4"><tr><td bgcolor="#ffe8cc"><b>qz_contest_sources</b> (더함)</td></tr><tr><td align="left">contest_id (PK, FK)</td></tr><tr><td align="left">source_text</td></tr><tr><td align="left">updated_at</td></tr></table>>];
+  questions [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4"><tr><td bgcolor="#cfe2ff"><b>qz_questions</b></td></tr><tr><td align="left">id (PK)</td></tr><tr><td align="left">contest_id (FK)</td></tr><tr><td align="left">body, choices[4]</td></tr><tr><td align="left">correct_choice, approved</td></tr><tr><td align="left">criterion, evidence, evidence_source</td></tr><tr><td align="left">origin, created_at</td></tr></table>>];
+  attempts [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4"><tr><td bgcolor="#cfe2ff"><b>qz_attempts</b></td></tr><tr><td align="left">id (PK)</td></tr><tr><td align="left">contest_id (FK), player_id (FK)</td></tr><tr><td align="left">started_at, submitted_at</td></tr><tr><td align="left">score, is_late, leave_count</td></tr><tr><td align="left">unique(contest_id, player_id)</td></tr></table>>];
+  items [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4"><tr><td bgcolor="#ffe8cc"><b>qz_attempt_items</b> (더함)</td></tr><tr><td align="left">attempt_id (PK, FK)</td></tr><tr><td align="left">question_id (PK, FK)</td></tr><tr><td align="left">position, choice_order[4]</td></tr></table>>];
+  responses [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4"><tr><td bgcolor="#cfe2ff"><b>qz_responses</b></td></tr><tr><td align="left">attempt_id (PK, FK)</td></tr><tr><td align="left">question_id (PK, FK)</td></tr><tr><td align="left">choice</td></tr></table>>];
+  users -> profiles [label="1 : 1", arrowhead=tee];
+  profiles -> contests [label="1 : N (출제자)"];
+  profiles -> attempts [label="1 : N (응시자)"];
+  contests -> sources [label="1 : 1", arrowhead=tee];
+  contests -> questions [label="1 : N"];
+  contests -> attempts [label="1 : N"];
+  attempts -> items [label="1 : N"];
+  questions -> items [label="1 : N"];
+  attempts -> responses [label="1 : N"];
+  questions -> responses [label="1 : N"];
+}
