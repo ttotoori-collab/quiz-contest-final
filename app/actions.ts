@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { getMe, withResult } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { parseKst } from "@/lib/time";
@@ -16,6 +17,12 @@ function contestPath(id: string, sub = "") {
   return `/contests/${id}${sub}`;
 }
 
+// 머리글(app/layout.tsx)은 페이지를 옮겨도 다시 그리지 않으므로, 로그인·로그아웃·역할 정하기 뒤에는
+// 레이아웃까지 무효화해 머리글의 이름·역할·로그인 단추가 바로 바뀌게 한다.
+function refreshHeader() {
+  revalidatePath("/", "layout");
+}
+
 // ---------- 로그인 ----------
 
 export async function signInWithPassword(fd: FormData) {
@@ -25,6 +32,7 @@ export async function signInWithPassword(fd: FormData) {
     password: str(fd, "password"),
   });
   if (error) redirect(withResult("/login", "로그인 실패: 이메일이나 비밀번호를 확인하세요"));
+  refreshHeader();
   redirect("/");
 }
 
@@ -44,6 +52,7 @@ export async function signInWithGithub() {
 export async function signOut() {
   const supabase = await createClient();
   await supabase.auth.signOut();
+  refreshHeader();
   redirect("/");
 }
 
@@ -55,6 +64,7 @@ export async function chooseRole(fd: FormData) {
     p_display_name: str(fd, "display_name"),
   });
   if (error) redirect(withResult("/onboarding", blocked(error.message)));
+  refreshHeader();
   redirect("/");
 }
 
