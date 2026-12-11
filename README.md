@@ -1,6 +1,6 @@
 # 공정한 온라인 퀴즈 대회 웹 앱 (기말 과제)
 
-- 앱 주소: (Vercel 배포 뒤 적음)
+- 앱 주소: https://quiz-contest-final-flax.vercel.app
 - 공고: `docs/기말과제공고_261204.pdf`
 - 제출자: 1926 김세란
 
@@ -44,7 +44,9 @@
 ## 문서 위치
 
 - PRD `docs/PRD.md`, 설계 `docs/DESIGN.md`, 구현 계획 `docs/PLAN.md`, 시험 계획 `docs/TEST-PLAN.md`
-- DB 규칙 시험: `npm run test:db` (`tests/db-rules.mjs`)
+- DB 규칙 시험: `npm run test:db` (`tests/db-rules.mjs`, 54건)
+- 시험·점검 기록: `tests/`(화면 시험, 허점 점검, Playwright MCP, 스킬 점검), 규칙별 막는 곳 `docs/RULE-CHECK.md`, 리뷰어 검토 `docs/REVIEW-2026-12-12.md`
+- 보고서: `report/`
 
 ## 처음 설정(한 번만)
 
