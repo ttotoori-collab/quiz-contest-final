@@ -35,3 +35,21 @@
 - 사용자 승인(12/12 02:43) 뒤 Supabase MCP `apply_migration` 「lock_midterm_tf_tables」: RLS 켬, anon/authenticated 권한 회수
 - 바꾼 뒤 `execute_sql`: tf_ 8개 모두 `rls_켜짐 true`, 외부인 읽기·고치기·지우기 `false`, `qz_contests`는 그대로(외부인 읽기만 true)
 - 이 대화 화면이 공고 3.3절 4번 「클로드에게 시켜 Supabase MCP로 그 접근 설정을 바꾼 대화 화면」에 해당
+
+## 사례 3. 승인한 뒤 자료를 바꾸면 근거 문장이 자료에 없는 문항이 대회에 쓰임
+
+- 틀린 곳: `db/schema.sql`의 `qz_save_source`(클로드가 만든 판: 시작 전이고 자기 대회인지만 검사)
+- 종류: 클로드가 만든 코드가 2장의 규칙(공고 2.5절 3번 「이 근거 문장이 자료에 없으면 승인할 수 없음」)과 다름
+- 찾은 경위: 리뷰어 에이전트 지적(docs/REVIEW-2026-12-12.md 2번). **지적만으로는 증거가 아니므로 실제 DB에서 재현함**
+
+**가. 클로드가 틀렸다는 증거**
+- 커밋 `e4be035`(클로드가 처음 만든 `db/schema.sql`의 `qz_save_source`). 고치기 직전 판은 `696ca17`
+- 규칙을 알린 곳: 커밋 `db82d31`의 공고 2.5절 3번
+
+**나. 직접 확인한 증거(고치기 전)**
+- 이 대화 12/12 03:20경 Supabase MCP `execute_sql`(실제 DB, 출제자1 권한, rollback): 새 대회 → 문항 저장 → 승인 → `qz_save_source(대회, '전혀 다른 자료로 바꿈')` → 결과 `승인됨 true, 근거가_자료에_있음 false` (대화 화면 캡처 예정)
+
+**다. 고친 증거**
+- Supabase MCP `apply_migration` 「qz_fix_source_change_and_display_name」, 「qz_fix_source_change_message」(이 대화 12/12 03:22~03:25)
+- 고친 뒤 같은 재현: `ERROR: P0001: 승인한 문항의 근거 문장이 새 자료에 없음`. 근거를 남긴 채 자료를 늘리면 허용
+- 저장소 커밋: (아래 커밋 번호)

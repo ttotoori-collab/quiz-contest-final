@@ -32,23 +32,34 @@ export default function AttemptLive({
   }, [deadline, serverNow]);
 
   useEffect(() => {
+    // 새로 고침·다른 주소로 이동할 때도 visibilitychange(hidden)가 일어나므로, 페이지를 떠나는 중이면 세지 않는다.
+    // (공고 2.2절 4번: 새로 고침은 같은 응시를 이어 푸는 것이지 화면 이탈이 아님)
+    let unloading = false;
+    const onUnload = () => {
+      unloading = true;
+    };
     const leave = async () => {
-      if (away.current) return;
+      if (unloading || away.current) return;
       away.current = true;
       const n = await recordLeave(attemptId).catch(() => null);
       if (typeof n === "number") setLeaves(n);
     };
+    // 포커스가 돌아오면(focus) 돌아온 것으로 본다. 보이게 바뀐 순간에 포커스가 아직 없더라도 뒤이은 focus에서 되돌린다.
     const back = () => {
-      if (document.visibilityState === "visible") away.current = false;
+      away.current = false;
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") leave();
       else if (document.hasFocus()) back();
     };
+    window.addEventListener("beforeunload", onUnload);
+    window.addEventListener("pagehide", onUnload);
     window.addEventListener("blur", leave);
     window.addEventListener("focus", back);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("pagehide", onUnload);
       window.removeEventListener("blur", leave);
       window.removeEventListener("focus", back);
       document.removeEventListener("visibilitychange", onVisibility);

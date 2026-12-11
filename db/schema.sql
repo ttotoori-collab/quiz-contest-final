@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 기말 과제: 공정한 온라인 퀴즈 대회 — DB 정의(마감 판)
 -- Supabase MCP(execute_sql)로 실제 DB(szedadonmqobxpticrlc)의 현재 상태를 읽어 내보낸 것
--- 내보낸 때: 2026-12-12 02:40 KST
+-- 내보낸 때: 2026-12-12 02:40 KST (03:25 qz_save_source, qz_choose_role 고친 뒤 두 함수 다시 내보냄)
 -- 내용: 테이블, 제약, 인덱스, RLS, 테이블 권한, 정책, 함수, 함수 실행 권한 (qz_ 만)
 --
 -- 접근 제한 원칙
@@ -225,6 +225,7 @@ AS $function$
 begin
   if auth.uid() is null then raise exception '로그인이 필요함'; end if;
   if p_role not in ('setter', 'player') then raise exception '역할이 올바르지 않음'; end if;
+  if strpos(coalesce(p_display_name, ''), '@') > 0 then raise exception '표시 이름에 이메일을 쓸 수 없음'; end if;
   if exists (select 1 from public.qz_profiles where user_id = auth.uid()) then
     raise exception '역할은 이미 정해져 바꿀 수 없음';
   end if;
@@ -410,6 +411,13 @@ CREATE OR REPLACE FUNCTION public.qz_save_source(p_contest uuid, p_text text)
 AS $function$
 begin
   perform public.qz_assert_editable(p_contest);
+  if exists (
+    select 1 from public.qz_questions q
+    where q.contest_id = p_contest and q.approved
+      and strpos(coalesce(p_text, ''), btrim(q.evidence)) = 0
+  ) then
+    raise exception '승인한 문항의 근거 문장이 새 자료에 없음';
+  end if;
   insert into public.qz_contest_sources(contest_id, source_text, updated_at)
   values (p_contest, coalesce(p_text, ''), now())
   on conflict (contest_id) do update set source_text = excluded.source_text, updated_at = now();

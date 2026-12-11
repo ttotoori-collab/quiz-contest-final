@@ -63,6 +63,8 @@ for (const [k, n] of [['p1', '응시자1'], ['p2', '응시자2'], ['p3', '응시
 await bad('역할 다시 정하기', () => as(U.p1, `select qz_choose_role('setter','x')`), '이미');
 await bad('역할 직접 수정', () => as(U.p1, `update qz_profiles set role='setter' where user_id=$1`, [U.p1]));
 await bad('외부인 역할 정하기', () => as(null, `select qz_choose_role('setter','x')`));
+await db.query(`insert into auth.users(id) values ('00000000-0000-0000-0000-000000000099')`);
+await bad('표시 이름에 이메일', () => as('00000000-0000-0000-0000-000000000099', `select qz_choose_role('player','someone@example.com')`), '이메일');
 
 // 대회 개최
 const future = await ok('출제자 대회 개최(미래)', () => as(U.s1,
@@ -93,6 +95,9 @@ await bad('근거가 자료에 없음 승인', () => approve(U.s1, qWrongEv), '�
 await bad('최상급 기준 없음 승인', () => approve(U.s1, qSup), '최상급');
 await bad('출처 없음 승인', () => approve(U.s1, qNoSrc), '출처');
 await bad('남이 승인', () => approve(U.s2, q1), '자기가');
+// 리뷰어 지적(12/12): 승인한 뒤 근거가 빠지도록 자료를 바꾸면 막아야 함
+await bad('승인 뒤 근거가 빠진 자료로 교체', () => as(U.s1, `select qz_save_source($1, '전혀 다른 자료')`, [fid]), '새 자료에 없음');
+await ok('승인 뒤 근거를 남긴 채 자료 늘리기', () => as(U.s1, `select qz_save_source($1, '서울은 한국의 수도이다. 에베레스트는 세계에서 가장 높은 산이다. 덧붙인 문장.')`, [fid]));
 await bad('승인 직접 update', () => as(U.s1, `update qz_questions set approved=true where id=$1`, [qSup]));
 
 // 읽기 권한
