@@ -23,3 +23,6 @@
 | 16 | 16_supabase_qz테이블7개_RLS_정책확인.png | SQL로 qz_ 테이블 7개 모두 RLS 켜짐, 정책 수 확인(qz_attempt_items만 0: 함수로만 접근) | 12/12 00:50 | DB 설계, 접근 제한(2.7.1항) |
 | 16 | 16_supabase_qz테이블7개_RLS_정책수.png | SQL로 qz_ 테이블 7개의 RLS 켜짐과 정책 수 확인(qz_attempt_items만 정책 0) | 12/12 00:57 | 접근 제한 확인(3.3절 4번 보조, 6번) |
 | 17 | 17_정답공개뒤_내답안_b6ad536.jpg | 정답 공개 시각(01:35) 뒤 응시자1의 내 답안: 내가 고른 것과 정답이 함께 보임(판 b6ad536, 클로드가 내장 브라우저에서 찍음) | 12/12 01:36 | 앱 화면 구성, 정답 공개 규칙(2.3절) |
+| 18 | 18_supabase_커넥터_연결됨.png | Claude 커넥터 목록에 Supabase 「연결됨」 | 12/12 02:15 | Supabase MCP 연결 과정 |
+| 19 | 19_supabase_MCP_권한허용화면.png, 19b_supabase_authorize_원본.png | Supabase가 Claude에게 권한 허용(조직 ttotoori) | 12/12 02:11~02:15 | Supabase MCP 연결 과정 |
+| 20 | 20_supabase_MCP_사용시작.png | 대화에서 「Supabase 사용 중」 표시 | 12/12 02:15 | 3.3절 4번(필수 화면 2 앞부분) |
