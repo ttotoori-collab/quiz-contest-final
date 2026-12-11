@@ -44,8 +44,9 @@ function figure(file, caption, maxW = 600) {
   const out = [];
   if (fs.existsSync(f)) {
     const { w, h } = imgSize(f);
-    const width = Math.min(maxW, 600);
-    const height = Math.round((h / w) * width);
+    let width = Math.min(maxW, 600);
+    let height = Math.round((h / w) * width);
+    if (height > 820) { width = Math.round(width * 820 / height); height = 820; }
     out.push(new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 120, after: 60 },
       children: [new ImageRun({ type: f.endsWith(".jpg") ? "jpg" : "png", data: fs.readFileSync(f), transformation: { width, height } })] }));
   } else {
@@ -137,10 +138,10 @@ ch.c2 = [
   P("스킬 rule-check는 리뷰 지적을 고친 뒤의 판(e0b59e1)에서 실행하였다. 외부인 요청 6건과 로그인 사용자 요청 10건이 모두 기대대로 막혔다(tests/rule-check-skill-2026-12-12.md). 커스텀 명령어 check-rules는 공고 2장 규칙 29개를 정리하였고, 화면에서만 막는 규칙은 찾지 못하였다(docs/RULE-CHECK.md)."),
   H2("2.3 MCP 활용"),
   P("Playwright MCP는 데스크톱 앱에 Playwright 플러그인을 추가해 썼다. 이 세션에서 배포 앱을 외부인으로 열어 표지, 순위표, 보안 헤더를 시험하였다(그림 1). Supabase MCP는 Claude 커넥터로 연결하였다. 실제 DB의 테이블과 RLS 정책, 테이블 권한을 확인하였고(그림 2), 클로드에게 시켜 접근 설정을 바꾸었다(그림 3)."),
-  ...figure("필수화면1_Playwright_MCP_시험.png", "Playwright MCP로 배포 앱을 시험한 대화 화면"),
-  ...figure("필수화면2_Supabase_MCP_정책확인.png", "Supabase MCP로 테이블과 접근 설정을 확인한 대화 화면"),
-  ...figure("필수화면3_Supabase_MCP_설정변경.png", "Supabase MCP로 접근 설정을 바꾼 대화 화면(중간 과제 tf_ 테이블 잠금)"),
-  P("[[세션 이름과 시각: 대화 기록을 내보낸 뒤 이 세션의 이름을 적기. 시작 12/11 22:21, 필수 화면 1은 12/12 02:36, 2는 02:14~02:16, 3은 02:41~02:44]]", { noIndent: true }),
+  ...figure("그림1_Playwright_MCP.png", "Playwright MCP로 배포 앱을 시험한 대화 화면(위: 이 세션의 MCP 호출 목록, 아래: 순위표 확인 결과. 이메일 노출 없음)"),
+  ...figure("그림2_Supabase_MCP_확인.png", "Supabase MCP로 테이블과 접근 설정을 확인한 대화 화면(위: 테이블별 권한 SQL, 아래: 테이블 15개 모두 RLS 켜짐)"),
+  ...figure("필수화면3_Supabase_MCP_설정변경.png", "Supabase MCP로 접근 설정을 바꾼 기록(마이그레이션 목록. lock_midterm_tf_tables가 중간 과제 tf_ 테이블 잠금)"),
+  P("[[세션 이름과 시각: 대화 기록을 내보낸 뒤 이 세션의 이름을 적기. 시작 12/11 22:21, 그림 1·2는 12/12 03:34 다시 실행, 설정 변경은 02:41~02:44]]", { noIndent: true }),
 ];
 
 ch.c3 = [
@@ -217,13 +218,13 @@ ch.c6 = [
   ...figure("15_고친뒤_로그아웃_머리글로그인_b6ad536.png", "고친 뒤: 로그아웃하면 머리글이 바로 바뀜(판 b6ad536)"),
   H2("6.2 사례 2: 같은 Supabase 프로젝트의 중간 과제 테이블이 외부에 열려 있음"),
   P("Supabase MCP의 보안 점검이 같은 프로젝트에 있는 중간 과제(팀 편성 앱)의 tf_ 테이블 8개에 RLS가 꺼져 있다고 알렸다. 기말 과제와 같은 프로젝트라, 제출하는 publishable 키만으로 누구나 이 테이블을 읽고 고치고 지울 수 있었다. 웹 앱이 일반적으로 지켜야 할 보안 수칙에 어긋나는 허점을 스스로 찾아 막은 경우이다."),
-  B("**가. 틀린 곳의 증거**: 클로드가 만든 것이 아니라 예전 과제에서 남은 설정. 이 세션 12/12 02:14경 Supabase MCP list_tables와 get_advisors 결과 [[대화 화면 캡처 넣기]]"),
-  B("**나. 직접 확인한 증거**: 이 세션 12/12 02:41경 Supabase MCP execute_sql 결과. tf_ 8개 모두 RLS 꺼짐, 외부인 읽기·고치기·지우기 권한 있음 [[대화 화면 캡처 넣기]]"),
+  B("**가. 틀린 곳의 증거**: 클로드가 만든 것이 아니라 예전 과제에서 남은 설정. 이 세션 12/12 02:14경 Supabase MCP list_tables와 get_advisors(security) 결과. ERROR 「RLS Disabled in Public」 8건(출력 기록: report/cases.md 사례 2). 고친 뒤에는 이 경고가 사라져 같은 화면을 다시 만들 수 없음"),
+  B("**나. 직접 확인한 증거**: 이 세션 12/12 02:41경 Supabase MCP execute_sql 결과. tf_ 8개 모두 RLS 꺼짐, 외부인 읽기·고치기·지우기 권한 있음(출력 기록: report/cases.md 사례 2). 고친 뒤 같은 SQL의 결과는 그림 2(tf_ 8개 모두 RLS 켜짐, 권한 없음)"),
   B("**다. 고친 증거**: 사용자 승인 뒤 Supabase MCP apply_migration 「lock_midterm_tf_tables」로 RLS를 켜고 권한을 회수함. 바꾼 뒤 tf_ 8개 모두 외부인 권한 없음, qz_contests는 그대로(그림 3). 스킬 점검에서 외부인의 tf_students 읽기가 HTTP 401로 막힘"),
   H2("6.3 사례 3: 승인한 뒤 자료를 바꾸면 근거가 자료에 없는 문항이 쓰임"),
   P("틀린 곳은 db/schema.sql의 qz_save_source이다. 클로드가 만든 판은 시작 전이고 자기 대회인지만 검사하였다. 그래서 문항을 승인한 뒤 근거 문장이 빠진 자료로 바꿀 수 있었다. 이는 공고 2.5절 3번 「이 근거 문장이 자료에 없으면 승인할 수 없음」을 우회한다. 리뷰어 에이전트가 지적하였으나, 지적만으로는 증거가 아니므로 실제 DB에서 재현하였다."),
   B("**가. 클로드가 틀렸다는 증거**: 커밋 e4be035(처음 만든 qz_save_source), 고치기 직전 판 696ca17. 규칙을 알린 곳: 커밋 db82d31의 공고 2.5절 3번"),
-  B("**나. 직접 확인한 증거**: 이 세션 12/12 03:20경 Supabase MCP execute_sql(실제 DB, 출제자1 권한, rollback). 새 대회 → 문항 저장 → 승인 → 다른 자료로 교체 → 결과 「승인됨 true, 근거가_자료에_있음 false」 [[대화 화면 캡처 넣기]]"),
+  B("**나. 직접 확인한 증거**: 이 세션 12/12 03:20경 Supabase MCP execute_sql(실제 DB, 출제자1 권한, rollback). 새 대회 → 문항 저장 → 승인 → 다른 자료로 교체 → 결과 「승인됨 true, 근거가_자료에_있음 false」(출력 기록: report/cases.md 사례 3, 리뷰 기록: docs/REVIEW-2026-12-12.md 2번)"),
   B("**다. 고친 증거**: Supabase MCP apply_migration 「qz_fix_source_change_and_display_name」과 저장소 커밋 6a0ac67. 고친 뒤 같은 재현은 「승인한 문항의 근거 문장이 새 자료에 없음」으로 막혔고, 근거를 남긴 채 자료를 늘리는 것은 허용되었다. DB 규칙 시험에 이 경우를 더해 54건 모두 통과함"),
 ];
 
